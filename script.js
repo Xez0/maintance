@@ -625,12 +625,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const params = new URLSearchParams(window.location.search);
     state.target = params.get('target') || 'VisitorWeb';
 
-    if (window.location.protocol === 'http:') {
-        const pixel = new Image();
-        pixel.src = `http://48.193.44.128/image/ip?target=${encodeURIComponent(state.target)}`;
-        pixel.style.display = 'none';
-    }
-
     setupControls();
     collectAllLocal();
     fetchNetworkInfo();
