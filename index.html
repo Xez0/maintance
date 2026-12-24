@@ -1,66 +1,143 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Xez IP & Device Tracker</title>
+    <title>Xez Telemetry — Connection &amp; Device Inspector</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/@phosphor-icons/web@2.1.1/src/index.js" defer></script>
     <link rel="stylesheet" href="/style.css">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
 </head>
 <body>
-    <div class="background-effects">
-        <div class="glow-orb orb-1"></div>
-        <div class="glow-orb orb-2"></div>
-    </div>
-
-    <main class="container">
-        <header>
-            <div class="logo-container">
-                <div class="pulse-ring"></div>
-                <div class="logo-icon">📡</div>
+    <div class="app-shell">
+        <header class="topbar">
+            <div class="brand">
+                <div class="brand-mark" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                        <rect x="2" y="2" width="5" height="5" rx="1.2" fill="#F5F5F5"/>
+                        <rect x="9" y="2" width="5" height="5" rx="1.2" fill="#525252"/>
+                        <rect x="2" y="9" width="5" height="5" rx="1.2" fill="#525252"/>
+                        <rect x="9" y="9" width="5" height="5" rx="1.2" fill="#F5F5F5"/>
+                    </svg>
+                </div>
+                <span class="brand-name">Xez Telemetry</span>
+                <span class="status-pill" id="status-pill">
+                    <span class="status-dot" id="status-dot"></span>
+                    <span id="status-text">Inspecting</span>
+                </span>
             </div>
-            <h1>SYSTEM <span class="highlight">TRACKER</span></h1>
-            <p>Analyzing your connection details...</p>
+
+            <div class="topbar-actions">
+                <nav class="segmented" aria-label="View filter">
+                    <button type="button" class="seg-btn is-active" data-filter="all">Overview</button>
+                    <button type="button" class="seg-btn" data-filter="network">Network</button>
+                    <button type="button" class="seg-btn" data-filter="hardware">Device</button>
+                </nav>
+                <button type="button" class="action-btn" id="copy-btn" title="Copy diagnostics JSON">
+                    <i class="ph ph-copy"></i>
+                    <span>Copy JSON</span>
+                </button>
+                <button type="button" class="action-btn primary" id="refresh-btn" title="Re-run diagnostics">
+                    <i class="ph ph-arrows-clockwise"></i>
+                    <span>Refresh</span>
+                </button>
+            </div>
         </header>
 
-        <section class="card-glass" id="data-container">
-            <div class="loading-state" id="loading">
-                <div class="spinner"></div>
-                <p>Decrypting network information...</p>
-            </div>
+        <main class="workspace">
+            <section class="summary-strip" aria-label="Primary connection summary">
+                <div class="summary-cell">
+                    <span class="summary-label">Public IP</span>
+                    <span class="summary-value" id="hero-ip">Resolving...</span>
+                </div>
+                <div class="summary-cell">
+                    <span class="summary-label">Provider</span>
+                    <span class="summary-value" id="hero-isp">Resolving...</span>
+                </div>
+                <div class="summary-cell">
+                    <span class="summary-label">Location</span>
+                    <span class="summary-value" id="hero-loc">Resolving...</span>
+                </div>
+                <div class="summary-cell">
+                    <span class="summary-label">Environment</span>
+                    <span class="summary-value" id="hero-env">Detecting...</span>
+                </div>
+            </section>
 
-            <div class="data-grid hidden" id="result">
-                <div class="data-item">
-                    <span class="label">IP Address</span>
-                    <span class="value highlight-text" id="ip-val">...</span>
-                </div>
-                <div class="data-item">
-                    <span class="label">ISP / Provider</span>
-                    <span class="value" id="isp-val">...</span>
-                </div>
-                <div class="data-item">
-                    <span class="label">Location</span>
-                    <span class="value" id="loc-val">...</span>
-                </div>
-                <div class="data-item">
-                    <span class="label">Coordinates</span>
-                    <span class="value" id="coord-val">...</span>
-                </div>
-                <div class="data-item">
-                    <span class="label">Timezone</span>
-                    <span class="value" id="tz-val">...</span>
-                </div>
-                <div class="data-item full-width">
-                    <span class="label">Device & Browser</span>
-                    <span class="value small-text" id="ua-val">...</span>
-                </div>
-            </div>
-        </section>
+            <div class="panel-grid" id="panel-grid">
+                <section class="panel" data-category="network">
+                    <div class="panel-head">
+                        <div class="panel-title">
+                            <i class="ph ph-globe-hemisphere-west"></i>
+                            <h2>Network &amp; Geolocation</h2>
+                        </div>
+                        <button type="button" class="ghost-btn" id="geo-btn">Request GPS</button>
+                    </div>
+                    <dl class="kv-list" id="network-list">
+                        <div class="kv-row"><dt>IP Address</dt><dd id="ip-val">Loading...</dd></div>
+                        <div class="kv-row"><dt>ISP / Organization</dt><dd id="isp-val">Loading...</dd></div>
+                        <div class="kv-row"><dt>City &amp; Country</dt><dd id="loc-val">Loading...</dd></div>
+                        <div class="kv-row"><dt>Coordinates</dt><dd id="coord-val">Loading...</dd></div>
+                        <div class="kv-row"><dt>Timezone</dt><dd id="tz-val">Loading...</dd></div>
+                        <div class="kv-row"><dt>Connection Type</dt><dd id="conn-type-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>Downlink / RTT</dt><dd id="conn-speed-val">Detecting...</dd></div>
+                    </dl>
+                </section>
 
-        <footer>
-            <p>Protected by Xez Infrastructure | 2026</p>
-        </footer>
-    </main>
+                <section class="panel" data-category="hardware">
+                    <div class="panel-head">
+                        <div class="panel-title">
+                            <i class="ph ph-desktop"></i>
+                            <h2>Device &amp; Runtime</h2>
+                        </div>
+                    </div>
+                    <dl class="kv-list" id="device-list">
+                        <div class="kv-row"><dt>Operating System</dt><dd id="os-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>Browser</dt><dd id="browser-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>Platform</dt><dd id="platform-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>Logical CPUs</dt><dd id="cpu-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>Battery</dt><dd id="battery-val">Checking...</dd></div>
+                        <div class="kv-row"><dt>Language &amp; Cookies</dt><dd id="lang-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>User Agent</dt><dd class="truncate-val" id="ua-val">Detecting...</dd></div>
+                    </dl>
+                </section>
+
+                <section class="panel" data-category="hardware">
+                    <div class="panel-head">
+                        <div class="panel-title">
+                            <i class="ph ph-monitor"></i>
+                            <h2>Display &amp; Viewport</h2>
+                        </div>
+                    </div>
+                    <dl class="kv-list" id="screen-list">
+                        <div class="kv-row"><dt>Screen Resolution</dt><dd id="screen-res-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>Viewport Size</dt><dd id="viewport-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>Pixel Ratio</dt><dd id="dpr-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>Color Depth</dt><dd id="color-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>Orientation</dt><dd id="orient-val">Detecting...</dd></div>
+                    </dl>
+                </section>
+
+                <section class="panel" data-category="hardware">
+                    <div class="panel-head">
+                        <div class="panel-title">
+                            <i class="ph ph-cpu"></i>
+                            <h2>Graphics &amp; Signature</h2>
+                        </div>
+                    </div>
+                    <dl class="kv-list" id="gpu-list">
+                        <div class="kv-row"><dt>WebGL Vendor</dt><dd id="webgl-vendor-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>WebGL Renderer</dt><dd class="truncate-val" id="webgl-renderer-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>Do Not Track</dt><dd id="dnt-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>Online State</dt><dd id="online-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>Session Target</dt><dd id="target-val">VisitorWeb</dd></div>
+                    </dl>
+                </section>
+            </div>
+        </main>
+    </div>
 
     <script src="/script.js"></script>
 </body>
