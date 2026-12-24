@@ -70,8 +70,8 @@
                     <span class="summary-value" id="hero-env">Detecting...</span>
                 </div>
                 <div class="summary-cell">
-                    <span class="summary-label">Coherence</span>
-                    <span class="summary-value" id="hero-coherence">Checking...</span>
+                    <span class="summary-label">Visitor Signature</span>
+                    <span class="summary-value" id="hero-coherence">Computing...</span>
                 </div>
             </section>
 
@@ -80,17 +80,18 @@
                     <div class="panel-head">
                         <div class="panel-title">
                             <i class="ph ph-shield-check"></i>
-                            <h2>Network &amp; Latency</h2>
+                            <h2>Network &amp; Security</h2>
                         </div>
                     </div>
                     <dl class="kv-list">
                         <div class="kv-row"><dt>IPv4 Address</dt><dd id="ip-val">Loading...</dd></div>
                         <div class="kv-row"><dt>IPv6 / Dual-Stack</dt><dd id="ipv6-val">Checking...</dd></div>
-                        <div class="kv-row"><dt>ASN &amp; Organization</dt><dd class="truncate-val" id="isp-val">Loading...</dd></div>
-                        <div class="kv-row"><dt>Proxy / VPN / Tor</dt><dd id="sec-val">Checking...</dd></div>
+                        <div class="kv-row"><dt>ASN &amp; Organization</dt><dd id="isp-val">Loading...</dd></div>
+                        <div class="kv-row"><dt>Network Type &amp; Domain</dt><dd id="net-type-val">Checking...</dd></div>
+                        <div class="kv-row"><dt>Proxy / VPN / Tor / Bot</dt><dd id="sec-val">Checking...</dd></div>
                         <div class="kv-row"><dt>Connection &amp; RTT</dt><dd id="conn-val">Measuring...</dd></div>
-                        <div class="kv-row"><dt>Page Load / TTFB</dt><dd id="nav-timing-val">Measuring...</dd></div>
-                        <div class="kv-row"><dt>WebRTC ICE</dt><dd class="truncate-val" id="webrtc-val">Probing...</dd></div>
+                        <div class="kv-row"><dt>HTTP Protocol &amp; Timing</dt><dd id="nav-timing-val">Measuring...</dd></div>
+                        <div class="kv-row"><dt>WebRTC ICE Candidates</dt><dd id="webrtc-val">Probing...</dd></div>
                     </dl>
                 </section>
 
@@ -104,11 +105,12 @@
                     </div>
                     <dl class="kv-list">
                         <div class="kv-row"><dt>City &amp; Region</dt><dd id="loc-val">Loading...</dd></div>
-                        <div class="kv-row"><dt>Country &amp; Postal</dt><dd id="country-val">Loading...</dd></div>
+                        <div class="kv-row"><dt>Country, Continent &amp; Postal</dt><dd id="country-val">Loading...</dd></div>
                         <div class="kv-row"><dt>Coordinates</dt><dd id="coord-val">Loading...</dd></div>
                         <div class="kv-row"><dt>IP Timezone</dt><dd id="tz-val">Loading...</dd></div>
-                        <div class="kv-row"><dt>System Timezone</dt><dd id="sys-tz-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>System Timezone &amp; Offset</dt><dd id="sys-tz-val">Detecting...</dd></div>
                         <div class="kv-row"><dt>Intl Locale &amp; Calendar</dt><dd id="intl-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>Referrer &amp; History</dt><dd id="ref-val">Checking...</dd></div>
                         <div class="kv-row"><dt>Session Target</dt><dd id="target-val">VisitorWeb</dd></div>
                     </dl>
                 </section>
@@ -122,12 +124,13 @@
                     </div>
                     <dl class="kv-list">
                         <div class="kv-row"><dt>Operating System</dt><dd id="os-val">Detecting...</dd></div>
-                        <div class="kv-row"><dt>Browser &amp; Build</dt><dd class="truncate-val" id="browser-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>Browser &amp; Build</dt><dd id="browser-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>Client Hint Brands</dt><dd id="brands-val">Detecting...</dd></div>
                         <div class="kv-row"><dt>CPU &amp; Architecture</dt><dd id="cpu-val">Detecting...</dd></div>
                         <div class="kv-row"><dt>Memory &amp; Storage</dt><dd id="ram-val">Checking...</dd></div>
                         <div class="kv-row"><dt>JS Heap Usage</dt><dd id="heap-val">Checking...</dd></div>
                         <div class="kv-row"><dt>Battery &amp; Power</dt><dd id="battery-val">Checking...</dd></div>
-                        <div class="kv-row"><dt>Locale, Pointer &amp; PDF</dt><dd id="lang-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>Locale, Input &amp; PDF</dt><dd id="lang-val">Detecting...</dd></div>
                     </dl>
                 </section>
 
@@ -140,12 +143,13 @@
                     </div>
                     <dl class="kv-list">
                         <div class="kv-row"><dt>Screen / Available</dt><dd id="screen-res-val">Detecting...</dd></div>
-                        <div class="kv-row"><dt>Viewport &amp; DPR</dt><dd id="viewport-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>Viewport, Outer &amp; DPR</dt><dd id="viewport-val">Detecting...</dd></div>
                         <div class="kv-row"><dt>Color Depth &amp; Gamut</dt><dd id="color-val">Detecting...</dd></div>
-                        <div class="kv-row"><dt>Orientation &amp; HDR</dt><dd id="orient-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>Orientation, HDR &amp; Pointer</dt><dd id="orient-val">Detecting...</dd></div>
                         <div class="kv-row"><dt>Theme, Contrast &amp; Motion</dt><dd id="pref-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>Media Codecs Supported</dt><dd id="codecs-val">Checking...</dd></div>
                         <div class="kv-row"><dt>Permissions</dt><dd id="perm-val">Checking...</dd></div>
-                        <div class="kv-row"><dt>Runtime APIs</dt><dd class="truncate-val" id="apis-val">Checking...</dd></div>
+                        <div class="kv-row"><dt>Runtime APIs</dt><dd id="apis-val">Checking...</dd></div>
                     </dl>
                 </section>
 
@@ -157,13 +161,13 @@
                         </div>
                     </div>
                     <dl class="kv-list">
-                        <div class="kv-row"><dt>WebGL Vendor</dt><dd class="truncate-val" id="webgl-vendor-val">Detecting...</dd></div>
-                        <div class="kv-row"><dt>WebGL Renderer</dt><dd class="truncate-val" id="webgl-renderer-val">Detecting...</dd></div>
-                        <div class="kv-row"><dt>WebGL Caps</dt><dd id="webgl-caps-val">Detecting...</dd></div>
-                        <div class="kv-row"><dt>WebGPU Adapter</dt><dd class="truncate-val" id="webgpu-val">Checking...</dd></div>
+                        <div class="kv-row"><dt>WebGL Vendor</dt><dd id="webgl-vendor-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>WebGL Renderer</dt><dd id="webgl-renderer-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>WebGL Shader &amp; Limits</dt><dd id="webgl-caps-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>WebGPU Adapter</dt><dd id="webgpu-val">Checking...</dd></div>
                         <div class="kv-row"><dt>Media Devices</dt><dd id="media-val">Checking...</dd></div>
                         <div class="kv-row"><dt>Speech Voices</dt><dd id="voices-val">Checking...</dd></div>
-                        <div class="kv-row"><dt>User Agent</dt><dd class="truncate-val" id="ua-val">Detecting...</dd></div>
+                        <div class="kv-row"><dt>Full User Agent</dt><dd id="ua-val">Detecting...</dd></div>
                     </dl>
                 </section>
 
@@ -175,10 +179,11 @@
                         </div>
                     </div>
                     <dl class="kv-list">
+                        <div class="kv-row"><dt>Combined Visitor Hash</dt><dd id="visitor-hash-val">Computing...</dd></div>
                         <div class="kv-row"><dt>Canvas Hash (SHA-256)</dt><dd id="canvas-val">Computing...</dd></div>
                         <div class="kv-row"><dt>Audio Hash &amp; Rate</dt><dd id="audio-val">Computing...</dd></div>
                         <div class="kv-row"><dt>Math Engine Hash</dt><dd id="math-val">Computing...</dd></div>
-                        <div class="kv-row"><dt>System Fonts Probed</dt><dd id="fonts-val">Probing...</dd></div>
+                        <div class="kv-row"><dt>Detected System Fonts</dt><dd id="fonts-val">Probing...</dd></div>
                         <div class="kv-row"><dt>Privacy / Farbling</dt><dd id="privacy-val">Checking...</dd></div>
                         <div class="kv-row"><dt>Timezone Coherence</dt><dd id="coherence-tz-val">Checking...</dd></div>
                         <div class="kv-row"><dt>Automation / WebDriver</dt><dd id="bot-val">Checking...</dd></div>

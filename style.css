@@ -215,14 +215,13 @@ html, body {
 }
 
 .summary-value {
-    font-size: 15px;
+    font-size: 14.5px;
     font-weight: 600;
     letter-spacing: -0.01em;
     color: var(--text-primary);
     font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    word-break: break-word;
+    line-height: 1.35;
 }
 
 .panel-grid {
@@ -325,14 +324,9 @@ html, body {
     text-align: right;
     font-variant-numeric: tabular-nums;
     min-width: 0;
+    overflow-wrap: anywhere;
     word-break: break-word;
-}
-
-.kv-row dd.truncate-val {
-    max-width: 65%;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    line-height: 1.45;
 }
 
 @media (max-width: 1180px) {
@@ -391,8 +385,7 @@ html, body {
         align-items: flex-start;
         gap: 2px;
     }
-    .kv-row dd,
-    .kv-row dd.truncate-val {
+    .kv-row dd {
         max-width: 100%;
         text-align: left;
     }
