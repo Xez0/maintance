@@ -440,10 +440,10 @@ html, body {
         align-items: stretch;
     }
     .btn-group {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
+        display: flex;
     }
-    .action-btn {
+    .btn-group .action-btn {
+        width: 100%;
         justify-content: center;
     }
     .kv-row {

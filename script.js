@@ -453,12 +453,18 @@ async function updateCombinedSignature() {
 
 async function collectAllLocal() {
     const env = await detectEnvironment();
-    const cpus = navigator.hardwareConcurrency ? `${navigator.hardwareConcurrency} cores` : 'Unknown';
-    const ram = navigator.deviceMemory ? `${navigator.deviceMemory} GB RAM` : 'RAM Masked';
-    const touch = navigator.maxTouchPoints > 0 ? `${navigator.maxTouchPoints}pt Touch` : 'Mouse';
+    const cpus = navigator.hardwareConcurrency
+        ? `${navigator.hardwareConcurrency} threads${env.isBrave ? ' (Brave)' : ''}`
+        : 'Unknown';
+    const ram = navigator.deviceMemory
+        ? (navigator.deviceMemory >= 8 ? '8+ GB (Browser Cap)' : `${navigator.deviceMemory} GB`)
+        : 'RAM Masked';
+    const hasFine = window.matchMedia('(any-pointer: fine)').matches;
+    const hasCoarse = window.matchMedia('(any-pointer: coarse)').matches;
+    const inputType = [hasFine ? 'Mouse/Trackpad' : null, (hasCoarse || navigator.maxTouchPoints > 0) ? `Touch (${navigator.maxTouchPoints}pt)` : null].filter(Boolean).join(' + ') || 'Unknown';
     const pdfStr = navigator.pdfViewerEnabled ? 'PDF On' : 'PDF Off';
     const langs = Array.isArray(navigator.languages) ? navigator.languages.join(', ') : (navigator.language || 'en');
-    const langStr = `${langs} · ${touch} · ${pdfStr}`;
+    const langStr = `${langs} · ${inputType} · ${pdfStr}`;
 
     const gamut = window.matchMedia('(color-gamut: rec2020)').matches ? 'Rec2020' : (window.matchMedia('(color-gamut: p3)').matches ? 'Display P3' : 'sRGB');
     const hdr = window.matchMedia('(dynamic-range: high)').matches ? 'HDR' : 'SDR';
@@ -492,13 +498,18 @@ async function collectAllLocal() {
     const fonts = probeInstalledFonts();
     const protoCheck = checkPrototypeTampering();
 
-    state.device = { ...env, cpus, ram, heap, langs, touch, apis };
+    const dpr = window.devicePixelRatio || 1;
+    const physW = Math.round(window.screen.width * dpr);
+    const physH = Math.round(window.screen.height * dpr);
+
+    state.device = { ...env, cpus, ram, heap, langs, inputType, apis };
     state.display = {
+        physical: `${physW} × ${physH}`,
         screen: `${window.screen.width} × ${window.screen.height}`,
         avail: `${window.screen.availWidth} × ${window.screen.availHeight}`,
         viewport: `${window.innerWidth} × ${window.innerHeight}`,
         outer: `${window.outerWidth} × ${window.outerHeight}`,
-        dpr: `${window.devicePixelRatio || 1}x`,
+        dpr: `${dpr}x`,
         color: `${window.screen.colorDepth}-bit · ${gamut}`,
         orient: `${window.screen.orientation?.type || 'Unknown'} · ${hdr} · ${pointer}`,
         prefs: `${scheme} · Contrast ${contrast} · ${motion}`,
@@ -527,7 +538,7 @@ async function collectAllLocal() {
     setText('intl-val', intlStr);
     setText('ref-val', `${document.referrer || 'Direct'} · ${document.visibilityState} · ${state.target}`);
 
-    setText('screen-res-val', `${state.display.screen} (Avail ${state.display.avail})`);
+    setText('screen-res-val', `${state.display.physical} phys · ${state.display.screen} CSS (Avail ${state.display.avail})`);
     setText('viewport-val', `${state.display.viewport} (Outer ${state.display.outer}) @ ${state.display.dpr}`);
     setText('color-val', state.display.color);
     setText('orient-val', state.display.orient);
@@ -804,11 +815,6 @@ function setupControls() {
                 p.classList.toggle('is-hidden', filter !== 'all' && p.dataset.category !== filter);
             });
         });
-    });
-
-    document.getElementById('refresh-btn')?.addEventListener('click', () => {
-        collectAllLocal();
-        fetchNetworkInfo();
     });
 
     document.getElementById('geo-btn')?.addEventListener('click', requestGps);
