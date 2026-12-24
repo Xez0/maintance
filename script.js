@@ -588,14 +588,29 @@ async function collectAllLocal() {
 
     if ('getBattery' in navigator) {
         navigator.getBattery().then((b) => {
+            const fmtSec = (sec) => {
+                if (!Number.isFinite(sec) || sec <= 0) return '';
+                const h = Math.floor(sec / 3600);
+                const m = Math.floor((sec % 3600) / 60);
+                return h > 0 ? `${h}h ${m}m` : `${m}m`;
+            };
             const syncBat = () => {
-                const bat = `${Math.round(b.level * 100)}% (${b.charging ? 'Charging' : 'Discharging'})`;
+                const pct = Math.round(b.level * 100);
+                const isStaticDefault = b.level === 1 && b.charging === true && b.chargingTime === 0 && b.dischargingTime === Infinity;
+                let detail = b.charging ? 'Charging' : 'Discharging';
+                const rem = b.charging ? fmtSec(b.chargingTime) : fmtSec(b.dischargingTime);
+                if (rem) detail += `, ${rem}`;
+                else if (isStaticDefault && env.isBrave) detail += ' · Masked by Brave';
+                else if (isStaticDefault) detail += ' · Full / AC';
+                const bat = `${pct}% (${detail})`;
                 state.device.battery = bat;
                 setText('battery-val', bat);
             };
             syncBat();
             b.addEventListener('levelchange', syncBat);
             b.addEventListener('chargingchange', syncBat);
+            b.addEventListener('chargingtimechange', syncBat);
+            b.addEventListener('dischargingtimechange', syncBat);
         }).catch(() => setText('battery-val', 'Protected'));
     } else {
         setText('battery-val', 'Unsupported');
