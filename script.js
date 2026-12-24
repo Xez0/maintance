@@ -2,17 +2,29 @@
 
 const state = {
     target: 'VisitorWeb',
+    timestamp: new Date().toISOString(),
     network: {},
+    geolocation: {},
     device: {},
     display: {},
     fingerprint: {},
+    coherence: {},
 };
 
 function setText(id, value) {
     const el = document.getElementById(id);
     if (el) {
         el.textContent = value;
-        el.title = value;
+        el.title = String(value);
+    }
+}
+
+async function sha256Short(str) {
+    try {
+        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+        return Array.from(new Uint8Array(buf)).slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
+    } catch {
+        return 'Unavailable';
     }
 }
 
@@ -39,22 +51,24 @@ function detectBrowserFallback(ua) {
     return `${name} ${m[2]}`;
 }
 
-async function detectAccurateClientHints() {
+async function detectEnvironment() {
     const ua = navigator.userAgent || '';
     let os = detectOSFallback(ua);
     let browser = detectBrowserFallback(ua);
     let arch = navigator.platform || 'Unknown';
     let model = '';
+    let isBrave = false;
+
+    try {
+        if (navigator.brave && typeof navigator.brave.isBrave === 'function') {
+            isBrave = await navigator.brave.isBrave();
+        }
+    } catch {}
 
     if (navigator.userAgentData?.getHighEntropyValues) {
         try {
             const hints = await navigator.userAgentData.getHighEntropyValues([
-                'platform',
-                'platformVersion',
-                'architecture',
-                'bitness',
-                'model',
-                'fullVersionList',
+                'platform', 'platformVersion', 'architecture', 'bitness', 'model', 'fullVersionList'
             ]);
             if (hints.platform) {
                 if (hints.platform === 'Windows' && hints.platformVersion) {
@@ -69,64 +83,146 @@ async function detectAccurateClientHints() {
             }
             if (hints.model) model = hints.model;
             if (Array.isArray(hints.fullVersionList) && hints.fullVersionList.length) {
+                const braveBrand = hints.fullVersionList.find((b) => /Brave/i.test(b.brand));
                 const picked =
+                    braveBrand ||
                     hints.fullVersionList.find((b) => !/Not.?A.?Brand|Chromium/i.test(b.brand)) ||
                     hints.fullVersionList.find((b) => /Chromium/i.test(b.brand)) ||
                     hints.fullVersionList[0];
                 if (picked) browser = `${picked.brand} ${picked.version}`;
+                if (braveBrand) isBrave = true;
             }
         } catch {}
     }
-    return { os: model ? `${os} · ${model}` : os, browser, arch, ua };
+
+    if (isBrave && !/Brave/i.test(browser)) {
+        const ver = browser.match(/[\d.]+/)?.[0] || '';
+        browser = ver ? `Brave (Chromium ${ver})` : 'Brave';
+    }
+
+    return { os: model ? `${os} · ${model}` : os, browser, arch, isBrave, webdriver: Boolean(navigator.webdriver), ua };
 }
 
 function getWebGLDetails() {
     try {
         const canvas = document.createElement('canvas');
-        const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
-        if (!gl) return { vendor: 'Unavailable', renderer: 'Unavailable', caps: 'Unavailable' };
+        const gl = canvas.getContext('webgl2') || canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+        if (!gl) return { vendor: 'Unavailable', renderer: 'Unavailable', caps: 'Unavailable', software: false, masked: false };
         const dbg = gl.getExtension('WEBGL_debug_renderer_info');
         const vendor = dbg ? (gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) || 'Unknown') : 'Masked';
         const renderer = dbg ? (gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || 'Unknown') : 'Masked';
         const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
         const exts = gl.getSupportedExtensions()?.length || 0;
-        return { vendor, renderer, caps: `${maxTex}px / ${exts} ext` };
+        const version = gl.getParameter(gl.VERSION) || 'WebGL';
+        const software = /SwiftShader|llvmpipe|Software/i.test(renderer);
+        const masked = vendor === 'Brave' || renderer === 'Brave' || vendor === 'Masked';
+        return { vendor, renderer, caps: `${version.split(' ')[0]} · ${maxTex}px · ${exts} ext`, software, masked };
     } catch {
-        return { vendor: 'Unavailable', renderer: 'Unavailable', caps: 'Unavailable' };
+        return { vendor: 'Unavailable', renderer: 'Unavailable', caps: 'Unavailable', software: false, masked: false };
     }
 }
 
-async function computeCanvasSignature() {
+async function getWebGPUInfo() {
+    if (!navigator.gpu?.requestAdapter) return 'Unsupported';
+    try {
+        const adapter = await navigator.gpu.requestAdapter();
+        if (!adapter) return 'No Adapter';
+        const info = adapter.info || (adapter.requestAdapterInfo ? await adapter.requestAdapterInfo() : null);
+        if (!info) return 'Available';
+        return [info.vendor, info.architecture, info.device].filter(Boolean).join(' · ') || 'Available';
+    } catch {
+        return 'Blocked';
+    }
+}
+
+async function computeCanvasHash() {
     try {
         const c = document.createElement('canvas');
-        c.width = 240;
-        c.height = 48;
+        c.width = 260;
+        c.height = 56;
         const ctx = c.getContext('2d');
         if (!ctx) return 'Unavailable';
         ctx.textBaseline = 'top';
         ctx.font = '14px Inter, Arial, sans-serif';
         ctx.fillStyle = '#1f2937';
-        ctx.fillRect(0, 0, 120, 24);
+        ctx.fillRect(0, 0, 130, 28);
         ctx.fillStyle = '#f5f5f5';
-        ctx.fillText('XezTelemetry#2026', 6, 6);
-        const data = new TextEncoder().encode(c.toDataURL());
-        const buf = await crypto.subtle.digest('SHA-256', data);
-        return Array.from(new Uint8Array(buf)).slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
+        ctx.fillText('XezTelemetry#2026', 6, 8);
+        ctx.strokeStyle = '#737373';
+        ctx.beginPath();
+        ctx.arc(200, 28, 16, 0, Math.PI * 1.5);
+        ctx.stroke();
+        return await sha256Short(c.toDataURL());
     } catch {
         return 'Unavailable';
     }
 }
 
-function getAudioDetails() {
+async function computeAudioFingerprint() {
     try {
-        const Ctx = window.AudioContext || window.webkitAudioContext;
-        if (!Ctx) return 'Unsupported';
-        const ac = new Ctx();
-        const info = `${ac.sampleRate} Hz · ${ac.destination.maxChannelCount} ch`;
-        ac.close().catch(() => {});
-        return info;
+        const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+        const LiveCtx = window.AudioContext || window.webkitAudioContext;
+        let rate = 0;
+        let ch = 0;
+        if (LiveCtx) {
+            const ac = new LiveCtx();
+            rate = ac.sampleRate;
+            ch = ac.destination.maxChannelCount;
+            ac.close().catch(() => {});
+        }
+        if (!OfflineCtx) return rate ? `${rate} Hz · ${ch} ch` : 'Unsupported';
+
+        const ctx = new OfflineCtx(1, 4410, 44100);
+        const osc = ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(10000, ctx.currentTime);
+        const comp = ctx.createDynamicsCompressor();
+        comp.threshold.setValueAtTime(-50, ctx.currentTime);
+        comp.knee.setValueAtTime(40, ctx.currentTime);
+        comp.ratio.setValueAtTime(12, ctx.currentTime);
+        osc.connect(comp);
+        comp.connect(ctx.destination);
+        osc.start(0);
+        const rendered = await ctx.startRendering();
+        const samples = rendered.getChannelData(0).slice(1000, 1100);
+        const sum = samples.reduce((acc, v) => acc + Math.abs(v), 0).toFixed(8);
+        const hash = await sha256Short(sum);
+        return `${hash} · ${rate || 44100} Hz (${ch || 2}ch)`;
     } catch {
         return 'Blocked';
+    }
+}
+
+function probeInstalledFonts() {
+    const candidates = [
+        'Segoe UI', 'Calibri', 'Consolas', 'Cascadia Code', 'Arial', 'Times New Roman', 'Verdana',
+        'Georgia', 'Trebuchet MS', 'Courier New', 'SF Pro Text', 'Helvetica Neue', 'Menlo',
+        'Roboto', 'Ubuntu', 'Noto Sans', 'Liberation Sans', 'DejaVu Sans', 'Fira Code', 'JetBrains Mono'
+    ];
+    try {
+        const span = document.createElement('span');
+        span.textContent = 'mmmmmmmmmmlli10O';
+        span.style.cssText = 'position:absolute;left:-9999px;top:-9999px;font-size:48px;visibility:hidden;';
+        document.body.appendChild(span);
+        const bases = ['monospace', 'sans-serif', 'serif'].map((f) => {
+            span.style.fontFamily = f;
+            return { f, w: span.offsetWidth, h: span.offsetHeight };
+        });
+        const detected = [];
+        for (const font of candidates) {
+            for (const b of bases) {
+                span.style.fontFamily = `'${font}', ${b.f}`;
+                if (span.offsetWidth !== b.w || span.offsetHeight !== b.h) {
+                    detected.push(font);
+                    break;
+                }
+            }
+        }
+        span.remove();
+        state.fingerprint.fontsDetected = detected;
+        return `${detected.length}/${candidates.length} (${detected.slice(0, 3).join(', ')}${detected.length > 3 ? '...' : ''})`;
+    } catch {
+        return 'Unavailable';
     }
 }
 
@@ -139,43 +235,47 @@ async function probeWebRTC() {
             if (done) return;
             done = true;
             try { pc.close(); } catch {}
-            resolve(found.size ? Array.from(found).join(', ') : 'Masked / None');
+            const list = Array.from(found);
+            state.network.webrtc = list;
+            resolve(list.length ? list.join(', ') : 'Masked / None');
         };
         const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
         pc.createDataChannel('probe');
         pc.onicecandidate = (e) => {
             if (!e.candidate) return finish();
             const addr = e.candidate.address || e.candidate.candidate?.split(' ')[4] || '';
-            if (addr && !addr.endsWith('.local')) {
-                found.add(`${addr} (${e.candidate.type || 'ice'})`);
-            }
+            if (addr && !addr.endsWith('.local')) found.add(`${addr} (${e.candidate.type || 'ice'})`);
         };
         pc.createOffer().then((o) => pc.setLocalDescription(o)).catch(() => finish());
         setTimeout(finish, 2200);
     });
 }
 
-async function collectDeviceAndDisplay() {
-    const hints = await detectAccurateClientHints();
+async function collectAllLocal() {
+    const env = await detectEnvironment();
     const cpus = navigator.hardwareConcurrency ? `${navigator.hardwareConcurrency} cores` : 'Unknown';
-    const ram = navigator.deviceMemory ? `${navigator.deviceMemory} GB` : 'Unavailable';
-    const touch = navigator.maxTouchPoints > 0 ? `${navigator.maxTouchPoints}pt Touch` : 'No Touch';
-    const lang = `${navigator.language || 'en'} · ${navigator.cookieEnabled ? 'Cookies On' : 'Cookies Off'} · ${touch}`;
+    const ram = navigator.deviceMemory ? `${navigator.deviceMemory} GB RAM` : 'N/A RAM';
+    const touch = navigator.maxTouchPoints > 0 ? `${navigator.maxTouchPoints}pt Touch` : 'Mouse/Trackpad';
+    const langs = Array.isArray(navigator.languages) ? navigator.languages.slice(0, 3).join(', ') : (navigator.language || 'en');
+    const langStr = `${langs} · ${navigator.cookieEnabled ? 'Cookies On' : 'Cookies Off'} · ${touch}`;
 
     const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
-    const connText = conn
+    const connStr = conn
         ? `${(conn.effectiveType || conn.type || 'Unknown').toUpperCase()} · ${conn.downlink != null ? conn.downlink.toFixed(1) + ' Mbps' : 'N/A'} / ${conn.rtt != null ? conn.rtt + ' ms' : 'N/A'}`
         : 'Unavailable';
 
-    const gamut = window.matchMedia('(color-gamut: p3)').matches ? 'Display P3' : 'sRGB';
+    const gamut = window.matchMedia('(color-gamut: rec2020)').matches ? 'Rec2020' : (window.matchMedia('(color-gamut: p3)').matches ? 'Display P3' : 'sRGB');
     const hdr = window.matchMedia('(dynamic-range: high)').matches ? 'HDR' : 'SDR';
     const scheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'Dark' : 'Light';
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'Reduced' : 'Normal';
 
-    const gpu = getWebGLDetails();
-    const audio = getAudioDetails();
+    const sysTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const sysTime = new Date().toLocaleTimeString('en-GB', { timeZone: sysTz, hour: '2-digit', minute: '2-digit' });
 
-    state.device = { ...hints, cpus, ram, lang };
+    const gpu = getWebGLDetails();
+    const fontsSummary = probeInstalledFonts();
+
+    state.device = { ...env, cpus, ram, langs, touch };
     state.display = {
         screen: `${window.screen.width} × ${window.screen.height}`,
         avail: `${window.screen.availWidth} × ${window.screen.availHeight}`,
@@ -185,16 +285,23 @@ async function collectDeviceAndDisplay() {
         orient: `${window.screen.orientation?.type || 'Unknown'} · ${hdr}`,
         prefs: `${scheme} · Motion ${motion}`,
     };
-    state.fingerprint = { ...gpu, audio };
+    state.fingerprint = { ...state.fingerprint, webgl: gpu };
+    state.coherence = {
+        systemTimezone: sysTz,
+        farblingDetected: env.isBrave || gpu.masked,
+        softwareRenderer: gpu.software,
+        webdriver: env.webdriver,
+    };
 
-    setText('hero-env', `${hints.os} · ${hints.browser}`);
-    setText('os-val', hints.os);
-    setText('browser-val', hints.browser);
-    setText('cpu-val', `${cpus} · ${hints.arch}`);
-    setText('ram-val', ram);
-    setText('lang-val', lang);
-    setText('ua-val', hints.ua);
-    setText('conn-val', connText);
+    setText('hero-env', `${env.browser} · ${env.os}`);
+    setText('os-val', env.os);
+    setText('browser-val', env.browser);
+    setText('cpu-val', `${cpus} · ${env.arch}`);
+    setText('ram-val', `${ram} · Checking storage...`);
+    setText('lang-val', langStr);
+    setText('conn-val', connStr);
+    setText('sys-tz-val', `${sysTz} (${sysTime})`);
+    setText('target-val', `${state.target} · ${navigator.onLine ? 'Online' : 'Offline'}`);
 
     setText('screen-res-val', `${state.display.screen} (Avail ${state.display.avail})`);
     setText('viewport-val', `${state.display.viewport} @ ${state.display.dpr}`);
@@ -205,24 +312,28 @@ async function collectDeviceAndDisplay() {
     setText('webgl-vendor-val', gpu.vendor);
     setText('webgl-renderer-val', gpu.renderer);
     setText('webgl-caps-val', gpu.caps);
-    setText('audio-val', audio);
-    setText('target-val', `${state.target} · ${navigator.onLine ? 'Online' : 'Offline'}`);
+    setText('fonts-val', fontsSummary);
 
-    computeCanvasSignature().then((sig) => {
-        state.fingerprint.canvas = sig;
-        setText('canvas-val', sig);
-    });
+    const privacyFlags = [];
+    if (env.isBrave) privacyFlags.push('Brave Shields');
+    if (gpu.masked) privacyFlags.push('WebGL Masked');
+    if (navigator.doNotTrack === '1') privacyFlags.push('DNT On');
+    setText('privacy-val', privacyFlags.length ? privacyFlags.join(' · ') : 'Standard (Unmasked)');
+    setText('bot-val', env.webdriver ? 'Automated (WebDriver)' : 'Human / Native');
+
+    computeCanvasHash().then((h) => { state.fingerprint.canvasHash = h; setText('canvas-val', h); });
+    computeAudioFingerprint().then((a) => { state.fingerprint.audio = a; setText('audio-val', a); });
+    getWebGPUInfo().then((g) => { state.fingerprint.webgpu = g; setText('webgpu-val', g); });
 
     if (navigator.storage?.estimate) {
         navigator.storage.estimate().then((est) => {
             const usedMB = ((est.usage || 0) / (1024 * 1024)).toFixed(1);
             const quotaGB = ((est.quota || 0) / (1024 * 1024 * 1024)).toFixed(1);
-            const s = `${usedMB} MB / ${quotaGB} GB`;
-            state.device.storage = s;
-            setText('storage-val', s);
-        }).catch(() => setText('storage-val', 'Unavailable'));
+            state.device.storage = `${usedMB} MB / ${quotaGB} GB`;
+            setText('ram-val', `${ram} · ${state.device.storage}`);
+        }).catch(() => setText('ram-val', ram));
     } else {
-        setText('storage-val', 'Unsupported');
+        setText('ram-val', ram);
     }
 
     if ('getBattery' in navigator) {
@@ -235,14 +346,36 @@ async function collectDeviceAndDisplay() {
         setText('battery-val', 'Unsupported');
     }
 
+    if (navigator.mediaDevices?.enumerateDevices) {
+        navigator.mediaDevices.enumerateDevices().then((devs) => {
+            const c = { audioinput: 0, videoinput: 0, audiooutput: 0 };
+            devs.forEach((d) => { if (c[d.kind] !== undefined) c[d.kind]++; });
+            state.fingerprint.mediaDevices = c;
+            setText('media-val', `${c.audioinput} Mic · ${c.videoinput} Cam · ${c.audiooutput} Out`);
+        }).catch(() => setText('media-val', 'Blocked'));
+    } else {
+        setText('media-val', 'Unsupported');
+    }
+
+    if (window.speechSynthesis?.getVoices) {
+        const readVoices = () => {
+            const v = window.speechSynthesis.getVoices() || [];
+            state.fingerprint.speechVoices = v.length;
+            setText('voices-val', v.length ? `${v.length} voices` : '0 voices');
+        };
+        readVoices();
+        window.speechSynthesis.onvoiceschanged = readVoices;
+    } else {
+        setText('voices-val', 'Unsupported');
+    }
+
     if (navigator.permissions?.query) {
         Promise.all([
             navigator.permissions.query({ name: 'geolocation' }).then((p) => p.state).catch(() => 'n/a'),
             navigator.permissions.query({ name: 'notifications' }).then((p) => p.state).catch(() => 'n/a'),
         ]).then(([geo, notif]) => {
-            const pText = `Geo: ${geo} · Notif: ${notif}`;
-            state.display.permissions = pText;
-            setText('perm-val', pText);
+            state.display.permissions = { geo, notif };
+            setText('perm-val', `Geo: ${geo} · Notif: ${notif}`);
         });
     } else {
         setText('perm-val', 'Unavailable');
@@ -256,27 +389,35 @@ async function fetchNetworkInfo() {
 
     let data = null;
 
-    if (window.location.protocol === 'http:') {
-        try {
-            const r = await fetch(`http://48.193.44.128/api/ip?target=${encodeURIComponent(state.target)}`);
-            if (r.ok) {
-                const d = await r.json();
+    // 1. Rich IP + Security intelligence (ipapi.is)
+    try {
+        const r = await fetch('https://api.ipapi.is/');
+        if (r.ok) {
+            const d = await r.json();
+            if (d.ip) {
                 data = {
                     ip: d.ip,
-                    asn: '',
-                    isp: d.isp,
-                    city: d.city,
-                    region: '',
-                    postal: '',
-                    country: d.country,
-                    lat: d.lat,
-                    lon: d.lon,
-                    timezone: d.timezone,
+                    asn: d.asn?.asn ? `AS${d.asn.asn}` : '',
+                    isp: d.asn?.org || d.company?.name || 'Unknown',
+                    city: d.location?.city,
+                    region: d.location?.state,
+                    postal: d.location?.zip,
+                    country: d.location?.country,
+                    lat: d.location?.latitude,
+                    lon: d.location?.longitude,
+                    timezone: d.location?.timezone,
+                    security: {
+                        vpn: Boolean(d.is_vpn),
+                        proxy: Boolean(d.is_proxy),
+                        tor: Boolean(d.is_tor),
+                        datacenter: Boolean(d.is_datacenter),
+                    },
                 };
             }
-        } catch {}
-    }
+        }
+    } catch {}
 
+    // 2. Fallback: ipapi.co
     if (!data) {
         try {
             const r = await fetch('https://ipapi.co/json/');
@@ -300,6 +441,7 @@ async function fetchNetworkInfo() {
         } catch {}
     }
 
+    // 3. Fallback: ipwho.is
     if (!data) {
         try {
             const r = await fetch('https://ipwho.is/');
@@ -323,68 +465,65 @@ async function fetchNetworkInfo() {
         } catch {}
     }
 
-    if (!data) {
-        try {
-            const r = await fetch('https://api.ipify.org?format=json');
-            if (r.ok) {
-                const d = await r.json();
-                data = { ip: d.ip, asn: '', isp: 'Unavailable', city: '', region: '', postal: '', country: '', lat: null, lon: null };
-            }
-        } catch {}
-    }
-
-    // Dual-stack IPv6 check
     fetch('https://api64.ipify.org?format=json').then((r) => r.json()).then((d) => {
         const v6 = d?.ip && d.ip.includes(':') ? d.ip : 'IPv4 Only';
         state.network.ipv6 = v6;
         setText('ipv6-val', v6);
     }).catch(() => setText('ipv6-val', 'Unavailable'));
 
-    probeWebRTC().then((rtc) => {
-        state.network.webrtc = rtc;
-        setText('webrtc-val', rtc);
-    });
+    probeWebRTC().then((rtc) => setText('webrtc-val', rtc));
 
     const ip = data?.ip || 'Unavailable';
     const ispFull = [data?.asn, data?.isp].filter(Boolean).join(' · ') || 'Unavailable';
-    const locShort = [data?.city, data?.country].filter(Boolean).join(', ') || 'Unavailable';
-    const locFull = [data?.city, data?.region, data?.postal, data?.country].filter(Boolean).join(', ') || 'Unavailable';
+    const cityReg = [data?.city, data?.region].filter(Boolean).join(', ') || 'Unavailable';
+    const countryPost = [data?.country, data?.postal].filter(Boolean).join(' · ') || 'Unavailable';
     const coords = (data?.lat != null && data?.lon != null) ? `${Number(data.lat).toFixed(4)}, ${Number(data.lon).toFixed(4)}` : '---';
-    const tzId = data?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-    const localTime = new Date().toLocaleTimeString('en-GB', { timeZone: tzId, hour: '2-digit', minute: '2-digit' });
-    const tzFull = `${tzId} (${localTime})`;
+    const ipTz = data?.timezone || 'Unavailable';
+    const ipTime = data?.timezone ? new Date().toLocaleTimeString('en-GB', { timeZone: ipTz, hour: '2-digit', minute: '2-digit' }) : '';
+    const sec = data?.security;
+    const secFlags = sec
+        ? (['vpn', 'proxy', 'tor', 'datacenter'].filter((k) => sec[k]).map((k) => k.toUpperCase()).join(', ') || 'Clean (Residential)')
+        : 'Unverified';
 
-    state.network = { ...state.network, ip, isp: ispFull, location: locFull, coords, timezone: tzFull };
+    const sysTz = state.coherence.systemTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const tzMatch = !data?.timezone || data.timezone === sysTz;
+    state.coherence.timezoneMatch = tzMatch;
+    const coherenceSummary = [
+        tzMatch ? 'TZ Match' : 'TZ Mismatch',
+        state.coherence.farblingDetected ? 'Farbled' : 'Native',
+    ].join(' · ');
+
+    state.network = { ...state.network, ip, isp: ispFull, security: sec || secFlags };
+    state.geolocation = { cityReg, countryPost, coords, ipTz };
 
     setText('hero-ip', ip);
     setText('hero-isp', ispFull);
-    setText('hero-loc', locShort);
+    setText('hero-loc', [data?.city, data?.country].filter(Boolean).join(', ') || 'Unavailable');
+    setText('hero-coherence', coherenceSummary);
 
     setText('ip-val', ip);
     setText('isp-val', ispFull);
-    setText('loc-val', locFull);
+    setText('sec-val', secFlags);
+    setText('loc-val', cityReg);
+    setText('country-val', countryPost);
     setText('coord-val', coords);
-    setText('tz-val', tzFull);
+    setText('tz-val', ipTime ? `${ipTz} (${ipTime})` : ipTz);
+    setText('coherence-tz-val', tzMatch ? `Aligned (${sysTz})` : `Mismatch (IP ${ipTz} vs Sys ${sysTz})`);
 
     setText('status-text', 'Ready');
     if (dot) dot.classList.add('is-ready');
 }
 
 function requestGps() {
-    if (!navigator.geolocation) {
-        setText('coord-val', 'Geolocation unsupported');
-        return;
-    }
+    if (!navigator.geolocation) return setText('coord-val', 'Unsupported');
     setText('coord-val', 'Requesting...');
     navigator.geolocation.getCurrentPosition(
         (pos) => {
             const c = `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)} (±${Math.round(pos.coords.accuracy)}m)`;
-            state.network.gps = c;
+            state.geolocation.gps = c;
             setText('coord-val', c);
         },
-        (err) => {
-            setText('coord-val', err.code === 1 ? 'Permission denied' : 'Unavailable');
-        },
+        (err) => setText('coord-val', err.code === 1 ? 'Permission denied' : 'Unavailable'),
         { enableHighAccuracy: true, timeout: 10000 }
     );
 }
@@ -405,7 +544,7 @@ function setupControls() {
     });
 
     document.getElementById('refresh-btn')?.addEventListener('click', () => {
-        collectDeviceAndDisplay();
+        collectAllLocal();
         fetchNetworkInfo();
     });
 
@@ -436,7 +575,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     setupControls();
-    collectDeviceAndDisplay();
+    collectAllLocal();
     fetchNetworkInfo();
     window.addEventListener('resize', () => {
         setText('viewport-val', `${window.innerWidth} × ${window.innerHeight} @ ${window.devicePixelRatio || 1}x`);
