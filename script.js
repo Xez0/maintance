@@ -380,9 +380,11 @@ async function measureConnectionAndTiming() {
         liveRtt = Math.max(1, Math.round(performance.now() - t0));
     } catch {}
 
+    if (liveRtt != null) lastRttMs = liveRtt;
+    const rttVal = conn?.rtt || liveRtt || lastRttMs || 0;
     const connStr = conn
-        ? `${(conn.effectiveType || conn.type || 'Net').toUpperCase()} · ${conn.downlink != null ? conn.downlink.toFixed(1) + ' Mbps' : 'N/A'} · ${conn.rtt || liveRtt || 0} ms RTT`
-        : (liveRtt != null ? `HTTP Probe · ${liveRtt} ms RTT` : 'NetAPI Blocked');
+        ? `${(conn.effectiveType || conn.type || 'Net').toUpperCase()} · ${conn.downlink != null ? conn.downlink.toFixed(1) + ' Mbps' : 'N/A'} · ${rttVal} ms RTT`
+        : (rttVal ? `HTTP Probe · ${rttVal} ms RTT` : 'NetAPI Blocked');
 
     const navStr = ttfb != null
         ? `${proto} · DNS ${dnsMs} ms · TTFB ${ttfb} ms · Load ${loadMs ?? Math.round(performance.now())} ms`
@@ -392,6 +394,46 @@ async function measureConnectionAndTiming() {
     state.network.timing = navStr;
     setText('conn-val', connStr);
     setText('nav-timing-val', navStr);
+}
+
+let ipTimezoneCache = null;
+let lastRttMs = null;
+
+function formatClock(tz) {
+    try {
+        return new Date().toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    } catch {
+        return new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    }
+}
+
+function updateRealtimeMetrics() {
+    const sysTz = state.coherence.systemTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const offsetStr = state.coherence.utcOffset || '';
+    setText('sys-tz-val', `${sysTz} (${formatClock(sysTz)}${offsetStr ? ', ' + offsetStr : ''})`);
+    if (ipTimezoneCache) {
+        setText('tz-val', `${ipTimezoneCache} (${formatClock(ipTimezoneCache)})`);
+    }
+
+    if (performance.memory) {
+        const heap = `${(performance.memory.usedJSHeapSize / 1048576).toFixed(1)} / ${(performance.memory.jsHeapSizeLimit / 1048576).toFixed(0)} MB`;
+        state.device.heap = heap;
+        setText('heap-val', heap);
+    }
+
+    const focusStr = document.hasFocus() ? 'Focused' : 'Blurred';
+    setText('ref-val', `${document.referrer || 'Direct'} · ${document.visibilityState} · ${focusStr} · ${state.target}`);
+    state.timestamp = new Date().toISOString();
+}
+
+function startRealtimeLoop() {
+    updateRealtimeMetrics();
+    setInterval(updateRealtimeMetrics, 1000);
+    setInterval(() => {
+        if (document.visibilityState === 'visible') {
+            measureConnectionAndTiming();
+        }
+    }, 5000);
 }
 
 async function updateCombinedSignature() {
@@ -535,9 +577,14 @@ async function collectAllLocal() {
 
     if ('getBattery' in navigator) {
         navigator.getBattery().then((b) => {
-            const bat = `${Math.round(b.level * 100)}% (${b.charging ? 'Charging' : 'Discharging'})`;
-            state.device.battery = bat;
-            setText('battery-val', bat);
+            const syncBat = () => {
+                const bat = `${Math.round(b.level * 100)}% (${b.charging ? 'Charging' : 'Discharging'})`;
+                state.device.battery = bat;
+                setText('battery-val', bat);
+            };
+            syncBat();
+            b.addEventListener('levelchange', syncBat);
+            b.addEventListener('chargingchange', syncBat);
         }).catch(() => setText('battery-val', 'Protected'));
     } else {
         setText('battery-val', 'Unsupported');
@@ -696,8 +743,9 @@ async function fetchNetworkInfo() {
     const countryPost = [data?.country, data?.continent, data?.postal].filter(Boolean).join(' · ') || 'Unavailable';
     const currCall = [data?.currency, data?.callingCode].filter(Boolean).join(' · ') || 'Unavailable';
     const coords = (data?.lat != null && data?.lon != null) ? `${Number(data.lat).toFixed(4)}, ${Number(data.lon).toFixed(4)}` : '---';
+    ipTimezoneCache = data?.timezone || null;
     const ipTz = data?.timezone || 'Unavailable';
-    const ipTime = data?.timezone ? new Date().toLocaleTimeString('en-GB', { timeZone: ipTz, hour: '2-digit', minute: '2-digit' }) : '';
+    const ipTime = data?.timezone ? formatClock(ipTz) : '';
     const sec = data?.security;
     const secFlags = sec
         ? (['vpn', 'proxy', 'tor', 'datacenter', 'crawler'].filter((k) => sec[k]).map((k) => k.toUpperCase()).join(', ') || 'Clean (Residential)')
@@ -786,7 +834,16 @@ document.addEventListener('DOMContentLoaded', () => {
     setupControls();
     collectAllLocal();
     fetchNetworkInfo();
+    startRealtimeLoop();
+
     window.addEventListener('resize', () => {
         setText('viewport-val', `${window.innerWidth} × ${window.innerHeight} (Outer ${window.outerWidth} × ${window.outerHeight}) @ ${window.devicePixelRatio || 1}x`);
     });
+    window.addEventListener('online', () => { measureConnectionAndTiming(); fetchNetworkInfo(); });
+    window.addEventListener('offline', () => { setText('conn-val', 'Offline'); setText('status-text', 'Offline'); });
+    document.addEventListener('visibilitychange', updateRealtimeMetrics);
+    window.addEventListener('focus', updateRealtimeMetrics);
+    window.addEventListener('blur', updateRealtimeMetrics);
+    navigator.connection?.addEventListener?.('change', measureConnectionAndTiming);
+    navigator.mediaDevices?.addEventListener?.('devicechange', collectAllLocal);
 });
