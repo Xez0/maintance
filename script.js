@@ -417,24 +417,25 @@ async function fetchNetworkInfo() {
         }
     } catch {}
 
-    // 2. Fallback: ipapi.co
-    if (!data) {
+    // 2. Enrich or fallback: ipapi.co (fills missing geo/ASN when ipapi.is omits them)
+    if (!data || !data.city || !data.asn) {
         try {
             const r = await fetch('https://ipapi.co/json/');
             if (r.ok) {
                 const d = await r.json();
                 if (d.ip && !d.error) {
                     data = {
-                        ip: d.ip,
-                        asn: d.asn || '',
-                        isp: d.org || 'Unknown',
-                        city: d.city,
-                        region: d.region,
-                        postal: d.postal,
-                        country: d.country_name || d.country,
-                        lat: d.latitude,
-                        lon: d.longitude,
-                        timezone: d.timezone,
+                        ip: data?.ip || d.ip,
+                        asn: data?.asn || d.asn || '',
+                        isp: (data?.isp && data.isp !== 'Unknown') ? data.isp : (d.org || 'Unknown'),
+                        city: data?.city || d.city,
+                        region: data?.region || d.region,
+                        postal: data?.postal || d.postal,
+                        country: data?.country || d.country_name || d.country,
+                        lat: data?.lat ?? d.latitude,
+                        lon: data?.lon ?? d.longitude,
+                        timezone: data?.timezone || d.timezone,
+                        security: data?.security,
                     };
                 }
             }
@@ -442,23 +443,24 @@ async function fetchNetworkInfo() {
     }
 
     // 3. Fallback: ipwho.is
-    if (!data) {
+    if (!data || !data.city) {
         try {
             const r = await fetch('https://ipwho.is/');
             if (r.ok) {
                 const d = await r.json();
                 if (d.success !== false) {
                     data = {
-                        ip: d.ip,
-                        asn: d.connection?.asn ? `AS${d.connection.asn}` : '',
-                        isp: d.connection?.isp || d.connection?.org || 'Unknown',
-                        city: d.city,
-                        region: d.region,
-                        postal: d.postal,
-                        country: d.country,
-                        lat: d.latitude,
-                        lon: d.longitude,
-                        timezone: d.timezone?.id,
+                        ip: data?.ip || d.ip,
+                        asn: data?.asn || (d.connection?.asn ? `AS${d.connection.asn}` : ''),
+                        isp: (data?.isp && data.isp !== 'Unknown') ? data.isp : (d.connection?.isp || d.connection?.org || 'Unknown'),
+                        city: data?.city || d.city,
+                        region: data?.region || d.region,
+                        postal: data?.postal || d.postal,
+                        country: data?.country || d.country,
+                        lat: data?.lat ?? d.latitude,
+                        lon: data?.lon ?? d.longitude,
+                        timezone: data?.timezone || d.timezone?.id,
+                        security: data?.security,
                     };
                 }
             }
