@@ -193,6 +193,20 @@ async function computeAudioFingerprint() {
     }
 }
 
+async function computeMathFingerprint() {
+    const vals = [
+        Math.acos(0.123456789),
+        Math.acosh(1e10),
+        Math.atan(2),
+        Math.exp(1),
+        Math.expm1(1),
+        Math.sin(Math.PI / 3),
+        Math.sinh(1),
+        Math.tan(-1e300),
+    ].map((n) => n.toString()).join('|');
+    return await sha256Short(vals);
+}
+
 function probeInstalledFonts() {
     const candidates = [
         'Segoe UI', 'Calibri', 'Consolas', 'Cascadia Code', 'Arial', 'Times New Roman', 'Verdana',
@@ -251,31 +265,69 @@ async function probeWebRTC() {
     });
 }
 
+async function measureConnectionAndTiming() {
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    const nav = performance.getEntriesByType('navigation')?.[0];
+    const ttfb = nav ? Math.max(0, Math.round(nav.responseStart - nav.requestStart)) : null;
+    const loadMs = nav && nav.loadEventEnd > 0 ? Math.round(nav.loadEventEnd - nav.startTime) : null;
+
+    let liveRtt = null;
+    try {
+        const t0 = performance.now();
+        await fetch(`/style.css?probe=${Date.now()}`, { method: 'HEAD', cache: 'no-store' });
+        liveRtt = Math.max(1, Math.round(performance.now() - t0));
+    } catch {}
+
+    const connStr = conn
+        ? `${(conn.effectiveType || conn.type || 'Net').toUpperCase()} · ${conn.downlink != null ? conn.downlink.toFixed(1) + ' Mbps' : 'N/A'} · ${conn.rtt || liveRtt || 0} ms RTT`
+        : (liveRtt != null ? `HTTP Probe · ${liveRtt} ms RTT` : 'NetAPI Blocked');
+
+    const navStr = ttfb != null
+        ? `TTFB ${ttfb} ms · Load ${loadMs ?? Math.round(performance.now())} ms`
+        : `HTTP RTT ${liveRtt ?? 0} ms`;
+
+    state.network.connection = connStr;
+    state.network.timing = navStr;
+    setText('conn-val', connStr);
+    setText('nav-timing-val', navStr);
+}
+
 async function collectAllLocal() {
     const env = await detectEnvironment();
     const cpus = navigator.hardwareConcurrency ? `${navigator.hardwareConcurrency} cores` : 'Unknown';
-    const ram = navigator.deviceMemory ? `${navigator.deviceMemory} GB RAM` : 'N/A RAM';
-    const touch = navigator.maxTouchPoints > 0 ? `${navigator.maxTouchPoints}pt Touch` : 'Mouse/Trackpad';
-    const langs = Array.isArray(navigator.languages) ? navigator.languages.slice(0, 3).join(', ') : (navigator.language || 'en');
-    const langStr = `${langs} · ${navigator.cookieEnabled ? 'Cookies On' : 'Cookies Off'} · ${touch}`;
-
-    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
-    const connStr = conn
-        ? `${(conn.effectiveType || conn.type || 'Unknown').toUpperCase()} · ${conn.downlink != null ? conn.downlink.toFixed(1) + ' Mbps' : 'N/A'} / ${conn.rtt != null ? conn.rtt + ' ms' : 'N/A'}`
-        : 'Unavailable';
+    const ram = navigator.deviceMemory ? `${navigator.deviceMemory} GB RAM` : 'RAM Masked';
+    const touch = navigator.maxTouchPoints > 0 ? `${navigator.maxTouchPoints}pt Touch` : 'Mouse';
+    const pdfStr = navigator.pdfViewerEnabled ? 'PDF On' : 'PDF Off';
+    const langs = Array.isArray(navigator.languages) ? navigator.languages.slice(0, 2).join(', ') : (navigator.language || 'en');
+    const langStr = `${langs} · ${touch} · ${pdfStr}`;
 
     const gamut = window.matchMedia('(color-gamut: rec2020)').matches ? 'Rec2020' : (window.matchMedia('(color-gamut: p3)').matches ? 'Display P3' : 'sRGB');
     const hdr = window.matchMedia('(dynamic-range: high)').matches ? 'HDR' : 'SDR';
     const scheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'Dark' : 'Light';
+    const contrast = window.matchMedia('(prefers-contrast: more)').matches ? 'High' : 'Normal';
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'Reduced' : 'Normal';
 
-    const sysTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const intlOpts = Intl.DateTimeFormat().resolvedOptions();
+    const sysTz = intlOpts.timeZone || 'UTC';
     const sysTime = new Date().toLocaleTimeString('en-GB', { timeZone: sysTz, hour: '2-digit', minute: '2-digit' });
+    const intlStr = `${intlOpts.locale} · ${intlOpts.calendar || 'gregory'}`;
+
+    const heap = performance.memory
+        ? `${(performance.memory.usedJSHeapSize / 1048576).toFixed(1)} / ${(performance.memory.jsHeapSizeLimit / 1048576).toFixed(0)} MB`
+        : 'Protected';
+
+    const apis = [
+        typeof WebAssembly !== 'undefined' ? 'WASM' : null,
+        'serviceWorker' in navigator ? 'SW' : null,
+        'indexedDB' in window ? 'IDB' : null,
+        navigator.gpu ? 'WebGPU' : null,
+        window.RTCPeerConnection ? 'WebRTC' : null,
+    ].filter(Boolean).join(' · ');
 
     const gpu = getWebGLDetails();
     const fontsSummary = probeInstalledFonts();
 
-    state.device = { ...env, cpus, ram, langs, touch };
+    state.device = { ...env, cpus, ram, heap, langs, touch, apis };
     state.display = {
         screen: `${window.screen.width} × ${window.screen.height}`,
         avail: `${window.screen.availWidth} × ${window.screen.availHeight}`,
@@ -283,7 +335,8 @@ async function collectAllLocal() {
         dpr: `${window.devicePixelRatio || 1}x`,
         color: `${window.screen.colorDepth}-bit · ${gamut}`,
         orient: `${window.screen.orientation?.type || 'Unknown'} · ${hdr}`,
-        prefs: `${scheme} · Motion ${motion}`,
+        prefs: `${scheme} · Contrast ${contrast} · ${motion}`,
+        intl: intlStr,
     };
     state.fingerprint = { ...state.fingerprint, webgl: gpu };
     state.coherence = {
@@ -298,9 +351,11 @@ async function collectAllLocal() {
     setText('browser-val', env.browser);
     setText('cpu-val', `${cpus} · ${env.arch}`);
     setText('ram-val', `${ram} · Checking storage...`);
+    setText('heap-val', heap);
     setText('lang-val', langStr);
-    setText('conn-val', connStr);
+    setText('ua-val', env.ua);
     setText('sys-tz-val', `${sysTz} (${sysTime})`);
+    setText('intl-val', intlStr);
     setText('target-val', `${state.target} · ${navigator.onLine ? 'Online' : 'Offline'}`);
 
     setText('screen-res-val', `${state.display.screen} (Avail ${state.display.avail})`);
@@ -308,6 +363,7 @@ async function collectAllLocal() {
     setText('color-val', state.display.color);
     setText('orient-val', state.display.orient);
     setText('pref-val', state.display.prefs);
+    setText('apis-val', apis);
 
     setText('webgl-vendor-val', gpu.vendor);
     setText('webgl-renderer-val', gpu.renderer);
@@ -321,8 +377,10 @@ async function collectAllLocal() {
     setText('privacy-val', privacyFlags.length ? privacyFlags.join(' · ') : 'Standard (Unmasked)');
     setText('bot-val', env.webdriver ? 'Automated (WebDriver)' : 'Human / Native');
 
+    measureConnectionAndTiming();
     computeCanvasHash().then((h) => { state.fingerprint.canvasHash = h; setText('canvas-val', h); });
     computeAudioFingerprint().then((a) => { state.fingerprint.audio = a; setText('audio-val', a); });
+    computeMathFingerprint().then((m) => { state.fingerprint.mathHash = m; setText('math-val', m); });
     getWebGPUInfo().then((g) => { state.fingerprint.webgpu = g; setText('webgpu-val', g); });
 
     if (navigator.storage?.estimate) {
@@ -341,7 +399,7 @@ async function collectAllLocal() {
             const bat = `${Math.round(b.level * 100)}% (${b.charging ? 'Charging' : 'Discharging'})`;
             state.device.battery = bat;
             setText('battery-val', bat);
-        }).catch(() => setText('battery-val', 'Unavailable'));
+        }).catch(() => setText('battery-val', 'Protected'));
     } else {
         setText('battery-val', 'Unsupported');
     }
@@ -389,7 +447,6 @@ async function fetchNetworkInfo() {
 
     let data = null;
 
-    // 1. Rich IP + Security intelligence (ipapi.is)
     try {
         const r = await fetch('https://api.ipapi.is/');
         if (r.ok) {
@@ -417,7 +474,6 @@ async function fetchNetworkInfo() {
         }
     } catch {}
 
-    // 2. Enrich or fallback: ipapi.co (fills missing geo/ASN when ipapi.is omits them)
     if (!data || !data.city || !data.asn) {
         try {
             const r = await fetch('https://ipapi.co/json/');
@@ -442,7 +498,6 @@ async function fetchNetworkInfo() {
         } catch {}
     }
 
-    // 3. Fallback: ipwho.is
     if (!data || !data.city) {
         try {
             const r = await fetch('https://ipwho.is/');
@@ -471,7 +526,7 @@ async function fetchNetworkInfo() {
         const v6 = d?.ip && d.ip.includes(':') ? d.ip : 'IPv4 Only';
         state.network.ipv6 = v6;
         setText('ipv6-val', v6);
-    }).catch(() => setText('ipv6-val', 'Unavailable'));
+    }).catch(() => setText('ipv6-val', 'IPv4 Only'));
 
     probeWebRTC().then((rtc) => setText('webrtc-val', rtc));
 

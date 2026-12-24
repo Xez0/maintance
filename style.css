@@ -104,6 +104,12 @@ html, body {
     flex-wrap: wrap;
 }
 
+.btn-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
 .segmented {
     display: inline-flex;
     padding: 3px;
@@ -111,6 +117,13 @@ html, body {
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
     gap: 2px;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.segmented::-webkit-scrollbar {
+    display: none;
 }
 
 .seg-btn {
@@ -327,28 +340,60 @@ html, body {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .summary-strip {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .summary-cell:nth-child(odd) {
+        border-left: 0;
+    }
+    .summary-cell:nth-child(n+3) {
+        border-top: 1px solid var(--border-subtle);
     }
 }
 
-@media (max-width: 860px) {
-    .summary-strip {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+@media (max-width: 760px) {
+    .app-shell {
+        padding: 14px 16px 28px;
+    }
+    .topbar {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+    }
+    .topbar-actions {
+        justify-content: space-between;
     }
     .panel-grid {
         grid-template-columns: 1fr;
     }
 }
 
-@media (max-width: 600px) {
-    .app-shell {
-        padding: 14px 16px 28px;
-    }
+@media (max-width: 520px) {
     .summary-strip {
         grid-template-columns: 1fr;
     }
     .summary-cell + .summary-cell {
         border-left: 0;
         border-top: 1px solid var(--border-subtle);
+    }
+    .topbar-actions {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .btn-group {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+    }
+    .action-btn {
+        justify-content: center;
+    }
+    .kv-row {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 2px;
+    }
+    .kv-row dd,
+    .kv-row dd.truncate-val {
+        max-width: 100%;
+        text-align: left;
     }
 }
