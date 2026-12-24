@@ -119,25 +119,64 @@ function getWebGLDetails() {
     try {
         const canvas = document.createElement('canvas');
         const gl = canvas.getContext('webgl2') || canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
-        if (!gl) return { vendor: 'Unavailable', renderer: 'Unavailable', caps: 'Unavailable', software: false, masked: false };
+        if (!gl) return { vendor: 'Unavailable', renderer: 'Unavailable', version: 'Unavailable', caps: 'Unavailable', software: false, masked: false };
         const dbg = gl.getExtension('WEBGL_debug_renderer_info');
         const vendor = dbg ? (gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) || 'Unknown') : 'Masked';
         const renderer = dbg ? (gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || 'Unknown') : 'Masked';
         const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
         const maxRb = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE);
+        const maxVp = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+        const maxAttribs = gl.getParameter(gl.MAX_VERTEX_ATTRIBS);
         const exts = gl.getSupportedExtensions()?.length || 0;
+        const glVer = gl.getParameter(gl.VERSION) || 'WebGL';
         const slVer = gl.getParameter(gl.SHADING_LANGUAGE_VERSION) || 'GLSL';
         const software = /SwiftShader|llvmpipe|Software/i.test(renderer);
         const masked = vendor === 'Brave' || renderer === 'Brave' || vendor === 'Masked';
         return {
             vendor,
             renderer,
-            caps: `${slVer} · Tex ${maxTex}px · RB ${maxRb}px · ${exts} ext`,
+            version: `${glVer.split('(')[0].trim()} · ${slVer.split('(')[0].trim()}`,
+            caps: `Tex ${maxTex} · RB ${maxRb} · VP ${maxVp?.[0] || 0} · Attr ${maxAttribs} · ${exts} ext`,
             software,
             masked,
         };
     } catch {
-        return { vendor: 'Unavailable', renderer: 'Unavailable', caps: 'Unavailable', software: false, masked: false };
+        return { vendor: 'Unavailable', renderer: 'Unavailable', version: 'Unavailable', caps: 'Unavailable', software: false, masked: false };
+    }
+}
+
+async function computeWebGLRenderHash() {
+    try {
+        const c = document.createElement('canvas');
+        c.width = 128;
+        c.height = 128;
+        const gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+        if (!gl) return 'Unavailable';
+        const vs = gl.createShader(gl.VERTEX_SHADER);
+        gl.shaderSource(vs, 'attribute vec2 p;void main(){gl_Position=vec4(p,0.0,1.0);}');
+        gl.compileShader(vs);
+        const fs = gl.createShader(gl.FRAGMENT_SHADER);
+        gl.shaderSource(fs, 'precision mediump float;void main(){gl_FragColor=vec4(0.24,0.68,0.47,1.0);}');
+        gl.compileShader(fs);
+        const prog = gl.createProgram();
+        gl.attachShader(prog, vs);
+        gl.attachShader(prog, fs);
+        gl.linkProgram(prog);
+        gl.useProgram(prog);
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-0.6, -0.5, 0.7, -0.2, 0.0, 0.7]), gl.STATIC_DRAW);
+        const loc = gl.getAttribLocation(prog, 'p');
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+        gl.clearColor(0.04, 0.04, 0.04, 1.0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        const px = new Uint8Array(128 * 128 * 4);
+        gl.readPixels(0, 0, 128, 128, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        return await sha256Short(Array.from(px.slice(0, 1024)).join(','));
+    } catch {
+        return 'Unavailable';
     }
 }
 
@@ -147,7 +186,7 @@ async function getWebGPUInfo() {
         const adapter = await navigator.gpu.requestAdapter();
         if (!adapter) return 'No Hardware Adapter';
         const info = adapter.info || (adapter.requestAdapterInfo ? await adapter.requestAdapterInfo() : null);
-        const maxTex = adapter.limits?.maxTextureDimension2D ? `MaxTex ${adapter.limits.maxTextureDimension2D}px` : '';
+        const maxTex = adapter.limits?.maxTextureDimension2D ? `MaxTex ${adapter.limits.maxTextureDimension2D}` : '';
         if (!info) return maxTex || 'Available';
         return [info.vendor, info.architecture, info.device, maxTex].filter(Boolean).join(' · ') || 'Available';
     } catch {
@@ -213,25 +252,23 @@ async function computeAudioFingerprint() {
     }
 }
 
-async function computeMathFingerprint() {
+async function computeMathAndIntlHash() {
     const vals = [
-        Math.acos(0.123456789),
-        Math.acosh(1e10),
-        Math.atan(2),
-        Math.exp(1),
-        Math.expm1(1),
-        Math.sin(Math.PI / 3),
-        Math.sinh(1),
-        Math.tan(-1e300),
+        Math.acos(0.123456789), Math.acosh(1e10), Math.atan(2), Math.exp(1),
+        Math.expm1(1), Math.sin(Math.PI / 3), Math.sinh(1), Math.tan(-1e300),
     ].map((n) => n.toString()).join('|');
-    return await sha256Short(vals);
+    const mathHash = await sha256Short(vals);
+    const intlOpts = Intl.DateTimeFormat().resolvedOptions();
+    const intlHash = await sha256Short(`${intlOpts.locale}|${intlOpts.timeZone}|${intlOpts.calendar}|${intlOpts.numberingSystem}`);
+    return { mathHash, intlHash };
 }
 
 function probeInstalledFonts() {
     const candidates = [
-        'Segoe UI', 'Calibri', 'Consolas', 'Cascadia Code', 'Arial', 'Times New Roman', 'Verdana',
-        'Georgia', 'Trebuchet MS', 'Courier New', 'SF Pro Text', 'Helvetica Neue', 'Menlo',
-        'Roboto', 'Ubuntu', 'Noto Sans', 'Liberation Sans', 'DejaVu Sans', 'Fira Code', 'JetBrains Mono'
+        'Segoe UI', 'Segoe UI Variable', 'Calibri', 'Cambria', 'Consolas', 'Cascadia Code', 'Cascadia Mono',
+        'Arial', 'Times New Roman', 'Verdana', 'Georgia', 'Trebuchet MS', 'Courier New', 'Impact',
+        'SF Pro Text', 'Helvetica Neue', 'Menlo', 'Monaco', 'Roboto', 'Ubuntu', 'Noto Sans',
+        'Liberation Sans', 'DejaVu Sans', 'Fira Code', 'JetBrains Mono', 'Inter', 'Comic Sans MS', 'Tahoma'
     ];
     try {
         const span = document.createElement('span');
@@ -254,13 +291,13 @@ function probeInstalledFonts() {
         }
         span.remove();
         state.fingerprint.fontsDetected = detected;
-        return detected.length ? `${detected.length}/${candidates.length}: ${detected.join(', ')}` : `0/${candidates.length}`;
+        return { count: `${detected.length}/${candidates.length}`, list: detected.join(', ') || 'None' };
     } catch {
-        return 'Unavailable';
+        return { count: '0', list: 'Unavailable' };
     }
 }
 
-function probeCodecs() {
+async function probeCodecsAndDRM() {
     const tests = [
         ['H.264', 'video/mp4; codecs="avc1.42E01E"'],
         ['VP9', 'video/webm; codecs="vp9"'],
@@ -268,12 +305,39 @@ function probeCodecs() {
         ['AAC', 'audio/mp4; codecs="mp4a.40.2"'],
         ['Opus', 'audio/webm; codecs="opus"'],
     ];
-    if (typeof MediaSource === 'undefined' && !document.createElement('video').canPlayType) return 'Unsupported';
     const v = document.createElement('video');
-    return tests
+    const codecs = tests
         .filter(([, mime]) => (typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported(mime)) || v.canPlayType(mime) !== '')
         .map(([name]) => name)
         .join(' · ') || 'None';
+
+    let drm = 'No EME';
+    if (navigator.requestMediaKeySystemAccess) {
+        try {
+            await navigator.requestMediaKeySystemAccess('com.widevine.alpha', [{
+                initDataTypes: ['cenc'],
+                videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"' }],
+            }]);
+            drm = 'Widevine OK';
+        } catch {
+            drm = 'Widevine Blocked';
+        }
+    }
+    return `${codecs} · ${drm}`;
+}
+
+function checkPrototypeTampering() {
+    const checks = [
+        () => /\[native code\]/.test(Function.prototype.toString.call(HTMLCanvasElement.prototype.toDataURL)),
+        () => /\[native code\]/.test(Function.prototype.toString.call(Navigator.prototype.userAgent?.constructor || Object)),
+        () => /\[native code\]/.test(Function.prototype.toString.call(Date.prototype.getTimezoneOffset)),
+    ];
+    try {
+        const nativeOk = checks.every((fn) => fn());
+        return nativeOk ? 'Native Prototypes' : 'Hooked Prototypes';
+    } catch {
+        return 'Unverified';
+    }
 }
 
 async function probeWebRTC() {
@@ -305,6 +369,7 @@ async function measureConnectionAndTiming() {
     const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
     const nav = performance.getEntriesByType('navigation')?.[0];
     const proto = nav?.nextHopProtocol ? nav.nextHopProtocol.toUpperCase() : 'HTTP';
+    const dnsMs = nav ? Math.max(0, Math.round(nav.domainLookupEnd - nav.domainLookupStart)) : 0;
     const ttfb = nav ? Math.max(0, Math.round(nav.responseStart - nav.requestStart)) : null;
     const loadMs = nav && nav.loadEventEnd > 0 ? Math.round(nav.loadEventEnd - nav.startTime) : null;
 
@@ -316,11 +381,11 @@ async function measureConnectionAndTiming() {
     } catch {}
 
     const connStr = conn
-        ? `${(conn.effectiveType || conn.type || 'Net').toUpperCase()} · ${conn.downlink != null ? conn.downlink.toFixed(1) + ' Mbps' : 'N/A'} · ${conn.rtt || liveRtt || 0} ms RTT${conn.saveData ? ' · SaveData' : ''}`
+        ? `${(conn.effectiveType || conn.type || 'Net').toUpperCase()} · ${conn.downlink != null ? conn.downlink.toFixed(1) + ' Mbps' : 'N/A'} · ${conn.rtt || liveRtt || 0} ms RTT`
         : (liveRtt != null ? `HTTP Probe · ${liveRtt} ms RTT` : 'NetAPI Blocked');
 
     const navStr = ttfb != null
-        ? `${proto} · TTFB ${ttfb} ms · Load ${loadMs ?? Math.round(performance.now())} ms`
+        ? `${proto} · DNS ${dnsMs} ms · TTFB ${ttfb} ms · Load ${loadMs ?? Math.round(performance.now())} ms`
         : `${proto} · RTT ${liveRtt ?? 0} ms`;
 
     state.network.connection = connStr;
@@ -332,6 +397,7 @@ async function measureConnectionAndTiming() {
 async function updateCombinedSignature() {
     const parts = [
         state.fingerprint.canvasHash || '',
+        state.fingerprint.webglHash || '',
         state.fingerprint.audio || '',
         state.fingerprint.mathHash || '',
         state.fingerprint.webgl?.renderer || '',
@@ -340,7 +406,7 @@ async function updateCombinedSignature() {
     ].join('|');
     const combined = await sha256Short(parts);
     state.fingerprint.combinedHash = combined;
-    setText('visitor-hash-val', combined);
+    setText('hero-hash', combined);
 }
 
 async function collectAllLocal() {
@@ -371,7 +437,6 @@ async function collectAllLocal() {
         ? `${(performance.memory.usedJSHeapSize / 1048576).toFixed(1)} / ${(performance.memory.jsHeapSizeLimit / 1048576).toFixed(0)} MB`
         : 'Protected';
 
-    const codecs = probeCodecs();
     const apis = [
         typeof WebAssembly !== 'undefined' ? 'WASM' : null,
         'serviceWorker' in navigator ? 'SW' : null,
@@ -382,7 +447,8 @@ async function collectAllLocal() {
     ].filter(Boolean).join(' · ');
 
     const gpu = getWebGLDetails();
-    const fontsSummary = probeInstalledFonts();
+    const fonts = probeInstalledFonts();
+    const protoCheck = checkPrototypeTampering();
 
     state.device = { ...env, cpus, ram, heap, langs, touch, apis };
     state.display = {
@@ -394,7 +460,6 @@ async function collectAllLocal() {
         color: `${window.screen.colorDepth}-bit · ${gamut}`,
         orient: `${window.screen.orientation?.type || 'Unknown'} · ${hdr} · ${pointer}`,
         prefs: `${scheme} · Contrast ${contrast} · ${motion}`,
-        codecs,
         intl: intlStr,
     };
     state.fingerprint = { ...state.fingerprint, webgl: gpu };
@@ -404,6 +469,7 @@ async function collectAllLocal() {
         farblingDetected: env.isBrave || gpu.masked,
         softwareRenderer: gpu.software,
         webdriver: env.webdriver,
+        prototypes: protoCheck,
     };
 
     setText('hero-env', `${env.browser} · ${env.os}`);
@@ -417,34 +483,41 @@ async function collectAllLocal() {
     setText('ua-val', env.ua);
     setText('sys-tz-val', `${sysTz} (${sysTime}, ${offsetStr})`);
     setText('intl-val', intlStr);
-    setText('ref-val', `${document.referrer || 'Direct'} · History ${window.history.length}`);
-    setText('target-val', `${state.target} · ${navigator.onLine ? 'Online' : 'Offline'}`);
+    setText('ref-val', `${document.referrer || 'Direct'} · ${document.visibilityState} · ${state.target}`);
 
     setText('screen-res-val', `${state.display.screen} (Avail ${state.display.avail})`);
     setText('viewport-val', `${state.display.viewport} (Outer ${state.display.outer}) @ ${state.display.dpr}`);
     setText('color-val', state.display.color);
     setText('orient-val', state.display.orient);
     setText('pref-val', state.display.prefs);
-    setText('codecs-val', codecs);
     setText('apis-val', apis);
 
     setText('webgl-vendor-val', gpu.vendor);
+    setText('webgl-ver-val', gpu.version);
     setText('webgl-renderer-val', gpu.renderer);
     setText('webgl-caps-val', gpu.caps);
-    setText('fonts-val', fontsSummary);
+    setText('fonts-count-val', fonts.count);
+    setText('fonts-val', fonts.list);
 
     const privacyFlags = [];
     if (env.isBrave) privacyFlags.push('Brave Shields');
     if (gpu.masked) privacyFlags.push('WebGL Masked');
     if (navigator.doNotTrack === '1') privacyFlags.push('DNT On');
     setText('privacy-val', privacyFlags.length ? privacyFlags.join(' · ') : 'Standard (Unmasked)');
-    setText('bot-val', env.webdriver ? 'Automated (WebDriver)' : 'Human / Native');
+    setText('bot-val', `${env.webdriver ? 'WebDriver' : 'Human'} · ${protoCheck}`);
 
     measureConnectionAndTiming();
+    probeCodecsAndDRM().then((c) => { state.display.codecs = c; setText('codecs-val', c); });
+
     Promise.all([
         computeCanvasHash().then((h) => { state.fingerprint.canvasHash = h; setText('canvas-val', h); }),
+        computeWebGLRenderHash().then((w) => { state.fingerprint.webglHash = w; setText('webgl-hash-val', w); }),
         computeAudioFingerprint().then((a) => { state.fingerprint.audio = a; setText('audio-val', a); }),
-        computeMathFingerprint().then((m) => { state.fingerprint.mathHash = m; setText('math-val', m); }),
+        computeMathAndIntlHash().then(({ mathHash, intlHash }) => {
+            state.fingerprint.mathHash = mathHash;
+            state.fingerprint.intlHash = intlHash;
+            setText('math-val', `${mathHash} · Intl ${intlHash}`);
+        }),
     ]).then(updateCombinedSignature);
 
     getWebGPUInfo().then((g) => { state.fingerprint.webgpu = g; setText('webgpu-val', g); });
@@ -470,15 +543,16 @@ async function collectAllLocal() {
         setText('battery-val', 'Unsupported');
     }
 
+    const gpCount = navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(Boolean).length : 0;
     if (navigator.mediaDevices?.enumerateDevices) {
         navigator.mediaDevices.enumerateDevices().then((devs) => {
             const c = { audioinput: 0, videoinput: 0, audiooutput: 0 };
             devs.forEach((d) => { if (c[d.kind] !== undefined) c[d.kind]++; });
             state.fingerprint.mediaDevices = c;
-            setText('media-val', `${c.audioinput} Mic · ${c.videoinput} Cam · ${c.audiooutput} Out`);
-        }).catch(() => setText('media-val', 'Blocked'));
+            setText('media-val', `${c.audioinput} Mic · ${c.videoinput} Cam · ${c.audiooutput} Out · ${gpCount} Pad`);
+        }).catch(() => setText('media-val', `Blocked · ${gpCount} Pad`));
     } else {
-        setText('media-val', 'Unsupported');
+        setText('media-val', `Unsupported · ${gpCount} Pad`);
     }
 
     if (window.speechSynthesis?.getVoices) {
@@ -487,11 +561,13 @@ async function collectAllLocal() {
             const langsUniq = [...new Set(v.map((x) => x.lang))].slice(0, 4).join(', ');
             state.fingerprint.speechVoices = v.length;
             setText('voices-val', v.length ? `${v.length} voices (${langsUniq})` : '0 voices');
+            setText('voices-full-val', v.length ? v.map((x) => `${x.name} (${x.lang})`).join(', ') : 'None');
         };
         readVoices();
         window.speechSynthesis.onvoiceschanged = readVoices;
     } else {
         setText('voices-val', 'Unsupported');
+        setText('voices-full-val', 'Unsupported');
     }
 
     if (navigator.permissions?.query) {
@@ -531,6 +607,7 @@ async function fetchNetworkInfo() {
                     country: d.location?.country,
                     continent: d.location?.continent,
                     callingCode: d.location?.calling_code,
+                    currency: d.location?.currency_code,
                     lat: d.location?.latitude,
                     lon: d.location?.longitude,
                     timezone: d.location?.timezone,
@@ -564,6 +641,7 @@ async function fetchNetworkInfo() {
                         country: data?.country || d.country_name || d.country,
                         continent: data?.continent || d.continent_code || '',
                         callingCode: data?.callingCode || d.country_calling_code || '',
+                        currency: data?.currency || d.currency || '',
                         lat: data?.lat ?? d.latitude,
                         lon: data?.lon ?? d.longitude,
                         timezone: data?.timezone || d.timezone,
@@ -592,6 +670,7 @@ async function fetchNetworkInfo() {
                         country: data?.country || d.country,
                         continent: data?.continent || d.continent_code || '',
                         callingCode: data?.callingCode || (d.calling_code ? `+${d.calling_code}` : ''),
+                        currency: data?.currency || d.currency?.code || '',
                         lat: data?.lat ?? d.latitude,
                         lon: data?.lon ?? d.longitude,
                         timezone: data?.timezone || d.timezone?.id,
@@ -614,7 +693,8 @@ async function fetchNetworkInfo() {
     const ispFull = [data?.asn, data?.isp].filter(Boolean).join(' · ') || 'Unavailable';
     const netType = [data?.netType ? data.netType.toUpperCase() : '', data?.domain].filter(Boolean).join(' · ') || 'Standard';
     const cityReg = [data?.city, data?.region].filter(Boolean).join(', ') || 'Unavailable';
-    const countryPost = [data?.country, data?.continent, data?.callingCode, data?.postal].filter(Boolean).join(' · ') || 'Unavailable';
+    const countryPost = [data?.country, data?.continent, data?.postal].filter(Boolean).join(' · ') || 'Unavailable';
+    const currCall = [data?.currency, data?.callingCode].filter(Boolean).join(' · ') || 'Unavailable';
     const coords = (data?.lat != null && data?.lon != null) ? `${Number(data.lat).toFixed(4)}, ${Number(data.lon).toFixed(4)}` : '---';
     const ipTz = data?.timezone || 'Unavailable';
     const ipTime = data?.timezone ? new Date().toLocaleTimeString('en-GB', { timeZone: ipTz, hour: '2-digit', minute: '2-digit' }) : '';
@@ -626,18 +706,13 @@ async function fetchNetworkInfo() {
     const sysTz = state.coherence.systemTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
     const tzMatch = !data?.timezone || data.timezone === sysTz;
     state.coherence.timezoneMatch = tzMatch;
-    const coherenceSummary = [
-        tzMatch ? 'TZ Match' : 'TZ Mismatch',
-        state.coherence.farblingDetected ? 'Farbled' : 'Native',
-    ].join(' · ');
 
     state.network = { ...state.network, ip, isp: ispFull, netType, security: sec || secFlags };
-    state.geolocation = { cityReg, countryPost, coords, ipTz };
+    state.geolocation = { cityReg, countryPost, currCall, coords, ipTz };
 
     setText('hero-ip', ip);
     setText('hero-isp', ispFull);
     setText('hero-loc', [data?.city, data?.country].filter(Boolean).join(', ') || 'Unavailable');
-    setText('hero-coherence', coherenceSummary);
 
     setText('ip-val', ip);
     setText('isp-val', ispFull);
@@ -645,6 +720,7 @@ async function fetchNetworkInfo() {
     setText('sec-val', secFlags);
     setText('loc-val', cityReg);
     setText('country-val', countryPost);
+    setText('currency-val', currCall);
     setText('coord-val', coords);
     setText('tz-val', ipTime ? `${ipTz} (${ipTime})` : ipTz);
     setText('coherence-tz-val', tzMatch ? `Aligned (${sysTz})` : `Mismatch (IP ${ipTz} vs Sys ${sysTz})`);
